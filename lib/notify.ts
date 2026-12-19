@@ -105,3 +105,70 @@ export function proposalSentEmail(firstName: string | null, title: string, url: 
     `<p>Marmoset Digital Media</p>`
   return { subject, html }
 }
+
+// Client email: "book your free 20-minute call". Sent when a website enquiry is approved
+// as "invite to book the free call". The website promises a call before any quote, so this
+// carries a booking link when one is set (Settings -> Enquiries), and otherwise promises a
+// call within one business day, which is what the website says.
+const BRAND = '#254DA5'
+const PHONE = '(03) 9017 4288'
+
+export function callInviteEmail(firstName: string | null, bookingUrl: string | null, phone: string | null) {
+  const hello = firstName ? `Hi ${esc(firstName)},` : 'Hi,'
+  const subject = bookingUrl
+    ? 'Book your free 20-minute website call with Marmoset'
+    : 'Your website enquiry: we will call you within one business day'
+  const next = bookingUrl
+    ? `<p>The next step is a free 20-minute call, so we can understand what you need. After the call ` +
+      `we'll send you a fixed quote and plan, with the scope, timeline and price agreed before any work starts.</p>` +
+      `<p><a href="${esc(bookingUrl)}" style="display:inline-block;padding:10px 18px;background:${BRAND};color:#fff;` +
+      `text-decoration:none;border-radius:6px">Book your free call</a></p>` +
+      `<p>If none of the times suit, just reply to this email or call us on ${PHONE}.</p>`
+    : `<p>The next step is a free 20-minute call, so we can understand what you need. ` +
+      (phone
+        ? `We'll call you on ${esc(phone)} within one business day. `
+        : `We'll be in touch within one business day to arrange a time. `) +
+      `If another time or number suits you better, just reply to this email or call us on ${PHONE}.</p>` +
+      `<p>After the call we'll send you a fixed quote and plan, with the scope, timeline and price agreed ` +
+      `before any work starts.</p>`
+  const html =
+    `<p>${hello}</p>` +
+    `<p>Thanks for getting in touch with Marmoset about your website.</p>` +
+    next +
+    `<p>Marmoset Digital Media</p>`
+  return { subject, html }
+}
+
+// Team reminder: an enquiry was actioned a few days ago and nothing has happened since.
+export function enquiryFollowupEmail(o: {
+  who: string
+  companyId: string | null
+  kind: 'call_invited' | 'lead'
+  urgent: boolean
+  second: boolean
+  service: string | null
+  phone: string | null
+  email: string
+  days: number
+}) {
+  const what = o.kind === 'call_invited'
+    ? (o.second
+        ? 'was invited to book the free call and there is still no proposal'
+        : 'was invited to book the free call and has no proposal yet')
+    : (o.second ? 'is still sitting as a new enquiry' : 'was added as a lead and is still a new enquiry')
+  const subject = `${o.urgent ? 'URGENT: ' : ''}Follow up: ${o.who}${o.second ? ' (second reminder)' : ''}`
+  const next = o.kind === 'call_invited'
+    ? (o.second
+        ? 'If the call has happened, create the proposal from the Website project template. If they never booked, phone them or mark the lead as lost.'
+        : 'If they have not booked, phone them. If the call has happened, create the proposal from the Website project template.')
+    : 'Phone or email them, then move the lead stage on (or mark it lost).'
+  const html =
+    `<p><strong>${esc(o.who)}</strong> ${what} (${o.days} business day${o.days === 1 ? '' : 's'} ago).</p>` +
+    `<p>${o.service ? `Enquiry: ${esc(o.service)}<br>` : ''}` +
+    `${o.phone ? `Phone: ${esc(o.phone)}<br>` : ''}Email: ${esc(o.email)}</p>` +
+    `<p>${next}</p>` +
+    `<p>${o.second ? 'This is the last reminder for this enquiry.' : 'You will get one more reminder if nothing changes.'} ` +
+    `Reminders stop when a proposal exists or the lead stage changes.</p>` +
+    (o.companyId ? `<p><a href="${APP}/clients/${o.companyId}">Open the client in Agency OS \u2192</a></p>` : '')
+  return { subject, html }
+}

@@ -36,6 +36,7 @@ export default function ClientProposals({ companyId, proposals }: { companyId: s
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
   const [copied, setCopied] = useState<string | null>(null)
+  const [sendError, setSendError] = useState<{ id: string; message: string } | null>(null)
 
   function copy(token: string) {
     navigator.clipboard?.writeText(linkFor(token))
@@ -91,7 +92,12 @@ export default function ClientProposals({ companyId, proposals }: { companyId: s
                   )}
                   {p.status === 'draft' && (
                     <button
-                      onClick={() => startTransition(async () => { await setProposalStatus(p.id, 'sent', companyId); router.refresh() })}
+                      onClick={() => startTransition(async () => {
+                        setSendError(null)
+                        const res = await setProposalStatus(p.id, 'sent', companyId)
+                        if (res.error) setSendError({ id: p.id, message: res.error })
+                        router.refresh()
+                      })}
                       disabled={isPending}
                       className="text-xs text-gray-500 hover:text-gray-800 disabled:opacity-50"
                     >
@@ -118,6 +124,9 @@ export default function ClientProposals({ companyId, proposals }: { companyId: s
                     Delete
                   </button>
                 </div>
+                {sendError?.id === p.id && (
+                  <p className="text-xs text-red-600 mt-2" role="alert">{sendError.message}</p>
+                )}
               </div>
             )
           })}
