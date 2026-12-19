@@ -129,10 +129,24 @@ export default function ProposalBuilder({
   function save(markSent = false) {
     setError(null)
     if (!title.trim()) { setError('Give the proposal a title.'); return }
+    // Checked here, before anything is saved, and again on the server.
+    if (markSent && totals.once + totals.monthly + totals.quarterly + totals.annually <= 0) {
+      setError('This proposal totals $0. Add a price before sending it, or save it as a draft.')
+      return
+    }
     startTransition(async () => {
       const res = await saveProposal({ id: proposal?.id, company_id: companyId, title, lines, taxes, terms, expires_at: expiresAt || null, contact_id: contactId || null })
       if (res.error) { setError(res.error); return }
-      if (markSent && res.id) await setProposalStatus(res.id, 'sent', companyId)
+      if (markSent && res.id) {
+        const sent = await setProposalStatus(res.id, 'sent', companyId)
+        if (sent.error) {
+          // It is saved as a draft. Reopen that draft, so a second Save cannot create a copy.
+          alert(`${sent.error}\n\nThe proposal has been saved as a draft.`)
+          router.push(`/proposals/${res.id}`)
+          router.refresh()
+          return
+        }
+      }
       router.push(`/clients/${companyId}`)
       router.refresh()
     })

@@ -72,7 +72,17 @@ export async function setProposalStatus(id: string, status: string, companyId: s
   const supabase = await createClient()
 
   const patch: Record<string, unknown> = { status }
-  if (status === 'sent') patch.sent_at = new Date().toISOString()
+  if (status === 'sent') {
+    // A $0 proposal must never reach a client. Templates priced after a call (the
+    // "Website project" template) start at $0, so this catches a forgotten price.
+    const { data: current } = await supabase.from('proposals').select('content').eq('id', id).maybeSingle()
+    if (!current) return { error: 'Proposal not found.' }
+    const t = computeTotals(normaliseContent(current.content))
+    if (t.once + t.monthly + t.quarterly + t.annually <= 0) {
+      return { error: 'This proposal totals $0. Add a price before sending it.' }
+    }
+    patch.sent_at = new Date().toISOString()
+  }
   if (status === 'accepted' || status === 'declined') patch.responded_at = new Date().toISOString()
 
   const { error } = await supabase.from('proposals').update(patch).eq('id', id)

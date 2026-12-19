@@ -39,7 +39,7 @@ export default async function SettingsPage({
     <div className="p-8 max-w-3xl">
       <div className="mb-8">
         <h1 className="text-2xl font-bold text-gray-900">Settings</h1>
-        <p className="text-gray-500 mt-1">Billing rates, defaults, and Xero.</p>
+        <p className="text-gray-500 mt-1">Billing rates, defaults, enquiries and Xero.</p>
       </div>
 
       <Link href="/settings/custom-fields" className="block bg-white rounded-xl border border-gray-200 p-6 mb-6 hover:border-gray-300 transition">
@@ -121,6 +121,25 @@ export default async function SettingsPage({
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1.5">Invoice due (days)</label>
             <input name="xero_invoice_due_days" type="number" min="0" step="1" defaultValue={settings.xero_invoice_due_days ?? '14'} className="input w-40" />
+          </div>
+          <button type="submit" className="bg-[#E8611A] hover:bg-[#d45516] text-white text-sm font-semibold px-4 py-2 rounded-lg transition">
+            Save
+          </button>
+        </form>
+      </div>
+
+      {/* Enquiries */}
+      <div className="bg-white rounded-xl border border-gray-200 p-6 mb-6">
+        <h2 className="font-semibold text-gray-900 mb-1">Enquiries</h2>
+        <p className="text-sm text-gray-500 mb-4">
+          The booking page for the free 20-minute call. When you choose &ldquo;Invite to book the free
+          call&rdquo; on a website enquiry, the enquirer is emailed this link. Leave it blank and the
+          email says we will call them within one business day instead.
+        </p>
+        <form action={async (formData) => { 'use server'; await updateSettings(formData) }} className="flex flex-wrap items-end gap-4">
+          <div className="grow">
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">Call booking link</label>
+            <input name="call_booking_url" type="url" pattern="https://.*" defaultValue={settings.call_booking_url ?? ''} placeholder="https://" className="input w-full" />
           </div>
           <button type="submit" className="bg-[#E8611A] hover:bg-[#d45516] text-white text-sm font-semibold px-4 py-2 rounded-lg transition">
             Save

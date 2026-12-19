@@ -24,7 +24,16 @@ export async function updateSettings(formData: FormData) {
   const keys = [
     'default_billable_rate', 'default_cost_rate',
     'xero_sales_account_code', 'xero_invoice_due_days',
+    'call_booking_url',
   ]
+  // The booking link goes into emails to enquirers, so it must be a full https address
+  // (or blank, which means "we'll call you" is sent instead).
+  const booking = formData.get('call_booking_url')
+  if (booking !== null) {
+    const url = String(booking).trim()
+    if (url && !/^https:\/\/\S+$/i.test(url)) return { error: 'The booking link must start with https://' }
+    formData.set('call_booking_url', url)
+  }
   const rows = keys
     .filter(k => formData.get(k) !== null)
     .map(k => ({ key: k, value: String(formData.get(k) ?? ''), updated_at: now }))
