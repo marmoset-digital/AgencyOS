@@ -1,8 +1,9 @@
 'use client'
 
 import { useState, useTransition, Fragment } from 'react'
-import { updateCompanyBillableRate, addRecurringCharge, toggleRecurringCharge, deleteRecurringCharge } from '@/app/actions/billing'
+import { updateCompanyBillableRate, addRecurringCharge, updateRecurringCharge, toggleRecurringCharge, deleteRecurringCharge } from '@/app/actions/billing'
 import { createXeroDraftInvoice, setAutoInvoice } from '@/app/actions/xero'
+import { cataloguePrice, chargeCadence, isOffCataloguePrice, priceLabel, type CatalogueItem } from '@/lib/catalogue'
 
 export interface RecurringCharge {
   id: string
@@ -12,7 +13,12 @@ export interface RecurringCharge {
   cadence: 'monthly' | 'yearly'
   start_date: string
   active: boolean
+  service_id: string | null
 }
+
+// A catalogue item as the billing table needs it (inactive ones included, so a charge linked
+// to a retired item still shows its code).
+export type ChargeService = CatalogueItem & { is_active: boolean }
 
 export interface BillingRow {
   companyId: string
@@ -43,13 +49,15 @@ function hrs(mins: number) {
 interface Props {
   rows: BillingRow[]
   chargesByCompany: Record<string, RecurringCharge[]>
+  services: ChargeService[]
   defaultBillableRate: number
   month: string
 }
 
 interface PushResult { ok: boolean; msg: string; invoiceId?: string }
 
-export default function BillingTable({ rows, chargesByCompany, defaultBillableRate, month }: Props) {
+export default function BillingTable({ rows, chargesByCompany, services, defaultBillableRate, month }: Props) {
+  const serviceById = new Map(services.map(s => [s.id, s]))
   const [expanded, setExpanded] = useState<string | null>(null)
   const [isPending, startTransition] = useTransition()
   const [pushing, setPushing] = useState<string | null>(null)
@@ -207,40 +215,10 @@ export default function BillingTable({ rows, chargesByCompany, defaultBillableRa
                             {charges.length === 0 && <div className="text-xs text-gray-400 mb-2">No recurring charges.</div>}
                             <div className="flex flex-col gap-1.5 mb-3">
                               {charges.map(c => (
-                                <div key={c.id} className="flex items-center gap-3 text-sm group/rc">
-                                  <span className="text-gray-800 w-64">{c.description}</span>
-                                  <span className="text-gray-700 w-24 text-right">{money(Number(c.amount))}</span>
-                                  <span className="text-gray-400 text-xs w-20">/{c.cadence === 'monthly' ? 'month' : 'year'}</span>
-                                  <button
-                                    onClick={() => startTransition(async () => { await toggleRecurringCharge(c.id, !c.active) })}
-                                    className={`text-xs px-2 py-0.5 rounded-full font-medium ${c.active ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-500'}`}
-                                  >
-                                    {c.active ? 'Active' : 'Paused'}
-                                  </button>
-                                  <button
-                                    onClick={() => { if (confirm('Delete this charge?')) startTransition(async () => { await deleteRecurringCharge(c.id) }) }}
-                                    className="text-gray-300 hover:text-red-500 text-xs opacity-0 group-hover/rc:opacity-100 transition"
-                                  >
-                                    ✕
-                                  </button>
-                                </div>
+                                <ChargeRow key={c.id} charge={c} services={services} item={c.service_id ? serviceById.get(c.service_id) : undefined} />
                               ))}
                             </div>
-                            <form
-                              action={async (fd) => { fd.append('company_id', row.companyId); await addRecurringCharge(fd) }}
-                              className="flex flex-wrap items-end gap-2"
-                            >
-                              <input name="description" required placeholder="Description (e.g. Gold retainer)" className="input text-sm w-64" />
-                              <input name="amount" type="number" step="0.01" min="0" required placeholder="Amount" className="input text-sm w-28" />
-                              <select name="cadence" className="input text-sm w-32">
-                                <option value="monthly">Monthly</option>
-                                <option value="yearly">Yearly</option>
-                              </select>
-                              <input name="start_date" type="date" className="input text-sm w-40" title="Start date (yearly: sets the billing month)" />
-                              <button type="submit" disabled={isPending} className="bg-[#E8611A] hover:bg-[#d45516] text-white text-xs font-semibold px-3 py-2 rounded-lg transition disabled:opacity-50">
-                                + Add charge
-                              </button>
-                            </form>
+                            <AddChargeForm companyId={row.companyId} services={services} />
                           </div>
                         </div>
                       </td>
@@ -253,5 +231,173 @@ export default function BillingTable({ rows, chargesByCompany, defaultBillableRa
         </table>
       )}
     </div>
+  )
+}
+
+// One recurring charge: its item code, what it bills, and pause / edit / delete. Editing in
+// place (rather than delete and re-add) keeps the charge's invoicing history, so a price
+// change can't cause a second invoice for a month already billed.
+function ChargeRow({ charge: c, services, item }: { charge: RecurringCharge; services: ChargeService[]; item?: ChargeService }) {
+  const [isPending, startTransition] = useTransition()
+  const [editing, setEditing] = useState(false)
+  const [serviceId, setServiceId] = useState(c.service_id ?? '')
+  const [description, setDescription] = useState(c.description)
+  const [amount, setAmount] = useState(String(c.amount))
+  const [error, setError] = useState<string | null>(null)
+
+  // Only items billed on this charge's cycle can be linked, plus the one it already has.
+  const options = services.filter(s => (s.is_active && chargeCadence(s) === c.cadence) || s.id === c.service_id)
+  const offPrice = item ? isOffCataloguePrice(item, Number(c.amount), c.cadence) : false
+
+  function open() {
+    setServiceId(c.service_id ?? ''); setDescription(c.description); setAmount(String(c.amount)); setError(null)
+    setEditing(true)
+  }
+  function save(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    setError(null)
+    const fd = new FormData()
+    fd.set('description', description)
+    fd.set('amount', amount)
+    fd.set('service_id', serviceId)
+    startTransition(async () => {
+      const r = await updateRecurringCharge(c.id, fd)
+      if (r?.error) { setError(r.error); return }
+      setEditing(false)
+    })
+  }
+
+  if (editing) {
+    return (
+      <form onSubmit={save} className="space-y-1.5 py-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <select value={serviceId} onChange={e => setServiceId(e.target.value)} className="input text-sm w-64" title="Catalogue item">
+            <option value="">No catalogue item</option>
+            {options.map(s => (
+              <option key={s.id} value={s.id}>{s.item_code ? `${s.item_code} · ` : ''}{s.name} — {priceLabel(s)}</option>
+            ))}
+          </select>
+          <input value={description} onChange={e => setDescription(e.target.value)} required className="input text-sm w-64" title="Description, as it appears on the invoice" />
+          <input value={amount} onChange={e => setAmount(e.target.value)} type="number" step="0.01" min="0" required className="input text-sm w-32" title="Amount ex GST" />
+          <span className="text-gray-400 text-xs">/{c.cadence === 'monthly' ? 'month' : 'year'}</span>
+          <button type="submit" disabled={isPending} className="text-xs font-semibold text-[#E8611A] hover:text-[#d45516] disabled:opacity-50">{isPending ? 'Saving…' : 'Save'}</button>
+          <button type="button" onClick={() => setEditing(false)} className="text-xs text-gray-500 hover:text-gray-700">Cancel</button>
+        </div>
+        <p className="text-xs text-gray-400">The new amount applies from the next invoice. Invoices already created are not changed.</p>
+        {error && <p className="text-xs text-red-600">{error}</p>}
+      </form>
+    )
+  }
+
+  return (
+    <div className="flex items-center gap-3 text-sm group/rc">
+      <span
+        className={`font-mono text-xs w-24 shrink-0 truncate ${item?.item_code ? 'text-gray-600' : 'text-gray-300'}`}
+        title={item ? `Catalogue item: ${item.name}${item.item_code ? '' : ' (no item code yet)'}` : 'Not linked to a catalogue item: invoiced as a plain line'}
+      >
+        {item?.item_code ?? (item ? 'no code' : '—')}
+      </span>
+      <span className="text-gray-800 w-64">{c.description}</span>
+      <span className="text-gray-700 w-24 text-right">{money(Number(c.amount))}</span>
+      <span className="text-gray-400 text-xs w-20">/{c.cadence === 'monthly' ? 'month' : 'year'}</span>
+      {offPrice && item && (
+        <span className="text-xs text-amber-600" title="This client is charged a different amount from today’s catalogue price. Nothing changes unless you change the charge.">
+          catalogue {priceLabel(item)}
+        </span>
+      )}
+      <button
+        onClick={() => startTransition(async () => { await toggleRecurringCharge(c.id, !c.active) })}
+        disabled={isPending}
+        className={`text-xs px-2 py-0.5 rounded-full font-medium ${c.active ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-500'}`}
+      >
+        {c.active ? 'Active' : 'Paused'}
+      </button>
+      <button onClick={open} className="text-xs text-gray-400 hover:text-gray-700">Edit</button>
+      <button
+        onClick={() => { if (confirm('Delete this charge?')) startTransition(async () => { await deleteRecurringCharge(c.id) }) }}
+        className="text-gray-300 hover:text-red-500 text-xs opacity-0 group-hover/rc:opacity-100 transition"
+      >
+        ✕
+      </button>
+    </div>
+  )
+}
+
+// Add a recurring charge. Picking a catalogue item fills in the description, the amount (when
+// the catalogue holds one) and the billing cycle, and links the charge to that item so its
+// code goes to Xero. "No catalogue item" still works, for a one-off arrangement.
+function AddChargeForm({ companyId, services }: { companyId: string; services: ChargeService[] }) {
+  const [isPending, startTransition] = useTransition()
+  const [serviceId, setServiceId] = useState('')
+  const [description, setDescription] = useState('')
+  const [amount, setAmount] = useState('')
+  const [cadence, setCadence] = useState<'monthly' | 'yearly'>('monthly')
+  const [startDate, setStartDate] = useState('')
+  const [error, setError] = useState<string | null>(null)
+
+  const options = services.filter(s => s.is_active && chargeCadence(s) !== null)
+  const picked = options.find(s => s.id === serviceId)
+
+  function pick(id: string) {
+    setServiceId(id)
+    setError(null)
+    const s = options.find(x => x.id === id)
+    if (!s) return
+    setDescription(s.name)
+    const p = cataloguePrice(s)
+    setAmount(p != null ? String(p) : '')
+    setCadence(chargeCadence(s) ?? 'monthly')
+  }
+
+  function submit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    setError(null)
+    const fd = new FormData()
+    fd.set('company_id', companyId)
+    fd.set('description', description)
+    fd.set('amount', amount)
+    fd.set('cadence', cadence)
+    if (startDate) fd.set('start_date', startDate)
+    if (serviceId) fd.set('service_id', serviceId)
+    startTransition(async () => {
+      const r = await addRecurringCharge(fd)
+      if (r?.error) { setError(r.error); return }
+      setServiceId(''); setDescription(''); setAmount(''); setCadence('monthly'); setStartDate('')
+    })
+  }
+
+  return (
+    <form onSubmit={submit} className="space-y-2">
+      <div className="flex flex-wrap items-end gap-2">
+        {options.length > 0 && (
+          <select value={serviceId} onChange={e => pick(e.target.value)} className="input text-sm w-64" title="Catalogue item">
+            <option value="">No catalogue item</option>
+            {options.map(s => (
+              <option key={s.id} value={s.id}>{s.item_code ? `${s.item_code} · ` : ''}{s.name} — {priceLabel(s)}</option>
+            ))}
+          </select>
+        )}
+        <input value={description} onChange={e => setDescription(e.target.value)} required placeholder="Description (as it appears on the invoice)" className="input text-sm w-64" />
+        <input value={amount} onChange={e => setAmount(e.target.value)} type="number" step="0.01" min="0" required placeholder="Amount ex GST" className="input text-sm w-32" />
+        <select
+          value={cadence}
+          onChange={e => setCadence(e.target.value === 'yearly' ? 'yearly' : 'monthly')}
+          disabled={!!picked}
+          className="input text-sm w-32 disabled:opacity-60"
+          title={picked ? 'Set by the catalogue item' : 'Billing cycle'}
+        >
+          <option value="monthly">Monthly</option>
+          <option value="yearly">Yearly</option>
+        </select>
+        <input value={startDate} onChange={e => setStartDate(e.target.value)} type="date" className="input text-sm w-40" title="Start date (yearly: sets the billing month)" />
+        <button type="submit" disabled={isPending} className="bg-[#E8611A] hover:bg-[#d45516] text-white text-xs font-semibold px-3 py-2 rounded-lg transition disabled:opacity-50">
+          {isPending ? 'Adding…' : '+ Add charge'}
+        </button>
+      </div>
+      {picked && cataloguePrice(picked) == null && (
+        <p className="text-xs text-gray-500">{picked.name} is priced per client, so enter this client’s amount.</p>
+      )}
+      {error && <p className="text-xs text-red-600">{error}</p>}
+    </form>
   )
 }

@@ -7,6 +7,7 @@ import {
   createDraftInvoice, mapStatus, xeroDate,
   type XeroContact, type NewInvoiceLine,
 } from '@/lib/xero'
+import { itemCodeMap, sendItemCodesEnabled, explainXeroError } from '@/lib/catalogue'
 
 // Melbourne-time month window (mirrors the Billing page).
 function monthWindow(monthStr?: string) {
@@ -161,12 +162,23 @@ export async function createXeroDraftInvoice(
   // Recurring charges due this month (monthly always; yearly when start month matches)
   const { data: charges } = await admin
     .from('recurring_charges').select('*').eq('company_id', companyId).eq('active', true)
+  // Item codes for charges linked to a catalogue item. Empty unless "Send item codes to Xero"
+  // is on, so nothing changes on an invoice until the codes exist in Xero.
+  const linkedIds = [...new Set((charges ?? []).map(c => c.service_id).filter(Boolean))] as string[]
+  const { data: linked } = linkedIds.length
+    ? await admin.from('services').select('id, item_code').in('id', linkedIds)
+    : { data: [] as { id: string; item_code: string | null }[] }
+  const codes = itemCodeMap(linked, sendItemCodesEnabled(settings))
   for (const c of charges ?? []) {
     const started = c.start_date == null || c.start_date <= period.end
     const due = c.cadence === 'monthly' ? started
       : started && c.start_date != null && Number(String(c.start_date).slice(5, 7)) === period.m
     if (due) {
-      lines.push({ Description: c.description, Quantity: 1, UnitAmount: Number(c.amount), AccountCode: accountCode, TaxType: GST })
+      const itemCode = c.service_id ? codes.get(c.service_id) : undefined
+      lines.push({
+        Description: c.description, Quantity: 1, UnitAmount: Number(c.amount), AccountCode: accountCode, TaxType: GST,
+        ...(itemCode ? { ItemCode: itemCode } : {}),
+      })
       includedChargeIds.push(c.id)
     }
   }
@@ -206,7 +218,7 @@ export async function createXeroDraftInvoice(
       lineItems: lines,
     })
   } catch (e) {
-    return { error: e instanceof Error ? e.message : 'Could not create the Xero draft.' }
+    return { error: e instanceof Error ? explainXeroError(e.message) : 'Could not create the Xero draft.' }
   }
 
   // Write the draft back into our invoices table

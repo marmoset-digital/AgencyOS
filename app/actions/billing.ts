@@ -2,6 +2,7 @@
 
 import { createClient, createAdminClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
+import { chargeCadence } from '@/lib/catalogue'
 
 async function requireAdmin() {
   const supabase = await createClient()
@@ -23,9 +24,13 @@ export async function updateSettings(formData: FormData) {
   const now = new Date().toISOString()
   const keys = [
     'default_billable_rate', 'default_cost_rate',
-    'xero_sales_account_code', 'xero_invoice_due_days',
+    'xero_sales_account_code', 'xero_invoice_due_days', 'xero_send_item_codes',
     'call_booking_url',
   ]
+  // On or off, nothing else. Xero rejects an invoice line whose item code it doesn't know,
+  // so this stays off until the catalogue's codes exist in Xero.
+  const sendCodes = formData.get('xero_send_item_codes')
+  if (sendCodes !== null) formData.set('xero_send_item_codes', String(sendCodes) === 'true' ? 'true' : 'false')
   // The booking link goes into emails to enquirers, so it must be a full https address
   // (or blank, which means "we'll call you" is sent instead).
   const booking = formData.get('call_booking_url')
@@ -83,15 +88,63 @@ export async function addRecurringCharge(formData: FormData) {
   const amount = parseFloat(formData.get('amount') as string)
   const cadence = (formData.get('cadence') as string) || 'monthly'
   const startDate = formData.get('start_date') as string
+  const serviceId = String(formData.get('service_id') ?? '').trim()
 
   if (!companyId || !description || isNaN(amount)) {
     return { error: 'Description and a valid amount are required' }
   }
+  if (amount < 0) return { error: 'The amount can’t be negative' }
+  if (cadence !== 'monthly' && cadence !== 'yearly') return { error: 'Pick monthly or yearly' }
 
   const payload: Record<string, unknown> = { company_id: companyId, description, amount, cadence }
   if (startDate) payload.start_date = startDate
 
+  // Linked to a catalogue item: the charge then carries that item's code to Xero. The charge
+  // keeps its own amount, so a later catalogue price change does not alter it.
+  if (serviceId) {
+    const { data: service } = await supabase
+      .from('services').select('id, name, pricing_type').eq('id', serviceId).maybeSingle()
+    if (!service) return { error: 'That catalogue item no longer exists' }
+    const expected = chargeCadence(service)
+    if (!expected) return { error: `${service.name} is not a monthly or yearly item, so it can’t be a recurring charge` }
+    if (expected !== cadence) return { error: `${service.name} is billed ${expected} in the catalogue. Change the charge to ${expected}, or pick another item` }
+    payload.service_id = service.id
+  }
+
   const { error } = await supabase.from('recurring_charges').insert(payload)
+  if (error) return { error: error.message }
+  revalidatePath('/invoices')
+}
+
+// Change a charge in place: what it's called on the invoice, its amount, and the catalogue
+// item it bills. The billing cycle and start date stay as they are, and so does the charge's
+// invoicing history, so editing can't cause a second invoice for a month already billed.
+export async function updateRecurringCharge(id: string, formData: FormData) {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { error: 'Not authenticated' }
+
+  const description = String(formData.get('description') ?? '').trim()
+  const amount = parseFloat(String(formData.get('amount') ?? ''))
+  const serviceId = String(formData.get('service_id') ?? '').trim()
+  if (!description || isNaN(amount)) return { error: 'Description and a valid amount are required' }
+  if (amount < 0) return { error: 'The amount can’t be negative' }
+
+  const { data: charge } = await supabase.from('recurring_charges').select('id, cadence').eq('id', id).maybeSingle()
+  if (!charge) return { error: 'That charge no longer exists' }
+
+  let service_id: string | null = null
+  if (serviceId) {
+    const { data: service } = await supabase
+      .from('services').select('id, name, pricing_type').eq('id', serviceId).maybeSingle()
+    if (!service) return { error: 'That catalogue item no longer exists' }
+    if (chargeCadence(service) !== charge.cadence) {
+      return { error: `${service.name} isn’t billed ${charge.cadence} in the catalogue, so it can’t be linked to this ${charge.cadence} charge` }
+    }
+    service_id = service.id
+  }
+
+  const { error } = await supabase.from('recurring_charges').update({ description, amount, service_id }).eq('id', id)
   if (error) return { error: error.message }
   revalidatePath('/invoices')
 }

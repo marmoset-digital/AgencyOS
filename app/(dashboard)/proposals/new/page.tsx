@@ -18,7 +18,7 @@ export default async function NewProposalPage({
 
   const [{ data: company }, { data: services }, { data: contacts }, { data: templates }] = await Promise.all([
     supabase.from('companies').select('id, name').eq('id', company_id).single(),
-    supabase.from('services').select('id, name, pricing_type, fixed_price, monthly_fee, hourly_rate').eq('is_active', true).order('sort_order', { ascending: true }).order('name', { ascending: true }),
+    supabase.from('services').select('id, name, item_code, pricing_type, price_basis, fixed_price, monthly_fee, yearly_fee, hourly_rate').eq('is_active', true).order('sort_order', { ascending: true }).order('name', { ascending: true }),
     supabase.from('contacts').select('id, first_name, last_name, is_primary').eq('company_id', company_id).order('is_primary', { ascending: false }),
     supabase.from('proposal_templates').select('id, name, description, content').order('name', { ascending: true }),
   ])
