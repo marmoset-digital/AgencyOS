@@ -2,7 +2,7 @@ import { createClient } from '@/lib/supabase/server'
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
 import BillingTable from './BillingTable'
-import type { RecurringCharge, BillingRow } from './BillingTable'
+import type { RecurringCharge, BillingRow, ChargeService } from './BillingTable'
 
 export const metadata = { title: 'Billing' }
 
@@ -54,6 +54,12 @@ export default async function BillingPage({
   const { data: projects } = await supabase.from('projects').select('id, company_id')
   const { data: charges } = await supabase
     .from('recurring_charges').select('*') // all (active + paused) so paused charges stay manageable
+  // The catalogue, including inactive items, so a charge linked to a retired item still shows its code.
+  const { data: catalogue } = await supabase
+    .from('services')
+    .select('id, name, item_code, pricing_type, price_basis, fixed_price, monthly_fee, yearly_fee, hourly_rate, is_active')
+    .order('sort_order', { ascending: true })
+    .order('name', { ascending: true })
   const { data: logs } = await supabase
     .from('time_logs')
     .select('project_id, user_id, duration_minutes, is_billable, logged_at')
@@ -202,6 +208,7 @@ export default async function BillingPage({
       <BillingTable
         rows={rows}
         chargesByCompany={chargesByCompany}
+        services={(catalogue ?? []) as ChargeService[]}
         defaultBillableRate={defaultBillable}
         month={period.ym}
       />

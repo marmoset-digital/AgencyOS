@@ -1,6 +1,7 @@
 // Phase 2c-ii: auto-invoicing engine. Shared by the daily cron and the admin
 // "Run auto-invoice now" button. Server-only (service-role DB + Xero write).
 import { adminDb, createDraftInvoice, type NewInvoiceLine } from '@/lib/xero'
+import { itemCodeMap, sendItemCodesEnabled, explainXeroError } from '@/lib/catalogue'
 
 export interface AutoInvoiceResult {
   period: string
@@ -30,6 +31,7 @@ interface ChargeRow {
   cadence: string
   start_date: string | null
   last_invoiced_period: string | null
+  service_id: string | null
 }
 
 // Create drafts for every opted-in, linked client whose recurring charge(s) are due
@@ -63,7 +65,7 @@ export async function runAutoInvoice(trigger: 'cron' | 'manual' = 'cron'): Promi
   // Their active charges not yet invoiced this period
   const { data: charges } = await admin
     .from('recurring_charges')
-    .select('id, company_id, description, amount, cadence, start_date, last_invoiced_period')
+    .select('id, company_id, description, amount, cadence, start_date, last_invoiced_period, service_id')
     .eq('active', true)
     .in('company_id', ids)
 
@@ -82,15 +84,27 @@ export async function runAutoInvoice(trigger: 'cron' | 'manual' = 'cron'): Promi
     dueByCompany.set(c.company_id, arr)
   }
 
+  // Item codes for charges linked to a catalogue item. Empty unless "Send item codes to Xero"
+  // is on (Xero rejects a line whose code it doesn't know).
+  const linkedIds = [...new Set([...dueByCompany.values()].flat().map(c => c.service_id).filter(Boolean))] as string[]
+  const { data: linked } = linkedIds.length
+    ? await admin.from('services').select('id, item_code').in('id', linkedIds)
+    : { data: [] as { id: string; item_code: string | null }[] }
+  const codes = itemCodeMap(linked, sendItemCodesEnabled(settings))
+
   const now = new Date().toISOString()
   const due = new Date(Date.now() + dueDays * 86400000)
   const dueDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Melbourne' }).format(due)
 
   for (const [companyId, cs] of dueByCompany) {
     const company = companyById.get(companyId)!
-    const lines: NewInvoiceLine[] = cs.map(c => ({
-      Description: c.description, Quantity: 1, UnitAmount: Number(c.amount), AccountCode: accountCode, TaxType: GST,
-    }))
+    const lines: NewInvoiceLine[] = cs.map(c => {
+      const itemCode = c.service_id ? codes.get(c.service_id) : undefined
+      return {
+        Description: c.description, Quantity: 1, UnitAmount: Number(c.amount), AccountCode: accountCode, TaxType: GST,
+        ...(itemCode ? { ItemCode: itemCode } : {}),
+      }
+    })
     try {
       const created = await createDraftInvoice({
         contactId: company.xero_contact_id!,
@@ -119,7 +133,7 @@ export async function runAutoInvoice(trigger: 'cron' | 'manual' = 'cron'): Promi
         .in('id', cs.map(c => c.id))
       result.created.push({ company: company.name, total: created.Total ?? 0, invoiceId: created.InvoiceID, number: created.InvoiceNumber })
     } catch (e) {
-      result.errors.push({ company: company.name, error: e instanceof Error ? e.message : 'draft failed' })
+      result.errors.push({ company: company.name, error: e instanceof Error ? explainXeroError(e.message) : 'draft failed' })
     }
   }
 

@@ -113,6 +113,13 @@ export default async function SettingsPage({
           Xero chart of accounts (Australian default is <span className="font-mono">200</span>).
           Amounts are treated as GST-exclusive (10% GST added on top).
         </p>
+        <p className="text-sm text-gray-500 mb-4">
+          <span className="font-medium text-gray-700">Item codes:</span> when on, a recurring charge linked to a
+          catalogue item is invoiced with that item&rsquo;s code, so Xero reports sales by item. Xero refuses an
+          invoice that carries a code it doesn&rsquo;t know. Turn this on only after every item code in{' '}
+          <a href="/services" className="text-[#E8611A] hover:underline">Services</a> exists in Xero under
+          Business → Products and services, with exactly the same code.
+        </p>
         <form action={async (formData) => { 'use server'; await updateSettings(formData) }} className="flex flex-wrap items-end gap-4">
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1.5">Sales account code</label>
@@ -121,6 +128,13 @@ export default async function SettingsPage({
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1.5">Invoice due (days)</label>
             <input name="xero_invoice_due_days" type="number" min="0" step="1" defaultValue={settings.xero_invoice_due_days ?? '14'} className="input w-40" />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">Send item codes to Xero</label>
+            <select name="xero_send_item_codes" defaultValue={settings.xero_send_item_codes === 'true' ? 'true' : 'false'} className="input w-40">
+              <option value="false">Off</option>
+              <option value="true">On</option>
+            </select>
           </div>
           <button type="submit" className="bg-[#E8611A] hover:bg-[#d45516] text-white text-sm font-semibold px-4 py-2 rounded-lg transition">
             Save

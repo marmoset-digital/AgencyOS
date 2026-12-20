@@ -254,6 +254,9 @@ export interface NewInvoiceLine {
   UnitAmount: number
   AccountCode?: string
   TaxType?: string
+  // The catalogue item code. Xero rejects the invoice if it has no item with this code, so
+  // callers only set it when "Send item codes to Xero" is switched on (see lib/catalogue.ts).
+  ItemCode?: string
 }
 
 export interface NewInvoice {
@@ -294,6 +297,9 @@ export async function createDraftInvoice(inv: NewInvoice): Promise<CreatedInvoic
         UnitAmount: l.UnitAmount,
         ...(l.AccountCode ? { AccountCode: l.AccountCode } : {}),
         ...(l.TaxType ? { TaxType: l.TaxType } : {}),
+        // Description, amount, account and tax are always sent explicitly, so Xero uses ours
+        // and does not fill them in from the item.
+        ...(l.ItemCode ? { ItemCode: l.ItemCode } : {}),
       })),
     }],
   }

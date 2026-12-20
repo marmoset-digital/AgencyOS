@@ -8,13 +8,17 @@ import {
   normaliseContent, computeTotals, summaryText, money, lineAmount, CYCLES,
   type ProposalLine, type ProposalTax, type BillingCycle,
 } from '@/lib/proposalPricing'
+import { cataloguePrice, priceLabel } from '@/lib/catalogue'
 
 export interface BuilderService {
   id: string
   name: string
+  item_code?: string | null
   pricing_type: string
+  price_basis?: string | null
   fixed_price: number | null
   monthly_fee: number | null
+  yearly_fee?: number | null
   hourly_rate: number | null
 }
 export interface BuilderContact { id: string; first_name: string | null; last_name: string | null; is_primary?: boolean | null }
@@ -34,14 +38,14 @@ const KINDS = [
   { value: 'item', label: 'Item' },
 ]
 
+// A "set per client" item has no catalogue price: the line starts at $0 for you to fill in.
 function servicePrice(s: BuilderService): number {
-  if (s.pricing_type === 'fixed') return Number(s.fixed_price) || 0
-  if (s.pricing_type === 'subscription') return Number(s.monthly_fee) || 0
-  if (s.pricing_type === 'hourly') return Number(s.hourly_rate) || 0
-  return 0
+  return cataloguePrice(s) ?? 0
 }
 function serviceCycle(s: BuilderService): BillingCycle {
-  return s.pricing_type === 'subscription' ? 'monthly' : 'one_off'
+  if (s.pricing_type === 'subscription') return 'monthly'
+  if (s.pricing_type === 'yearly') return 'annually'
+  return 'one_off'
 }
 function contactName(c: BuilderContact) {
   return [c.first_name, c.last_name].filter(Boolean).join(' ') || 'Unnamed contact'
@@ -233,7 +237,7 @@ export default function ProposalBuilder({
               <>
                 <select value={pick} onChange={e => setPick(e.target.value)} className="input text-sm w-64">
                   <option value="">Add from catalogue…</option>
-                  {services.map(s => <option key={s.id} value={s.id}>{s.name} — {money(servicePrice(s))}{serviceCycle(s) === 'monthly' ? '/mo' : ''}</option>)}
+                  {services.map(s => <option key={s.id} value={s.id}>{s.name} — {priceLabel(s)}</option>)}
                 </select>
                 <button onClick={addFromCatalogue} disabled={!pick} className="text-xs font-semibold text-[#254DA5] hover:underline disabled:opacity-40">Add</button>
                 <span className="text-gray-300">·</span>
