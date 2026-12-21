@@ -1,5 +1,6 @@
 import { createClient as createServiceClient } from '@supabase/supabase-js'
 import { createHmac } from 'crypto'
+import { isAutomationOn } from '@/lib/automations'
 
 // Drain the outbox: take the oldest undelivered events that are due, POST each
 // to n8n, mark it delivered on success, and back off on failure.
@@ -44,6 +45,8 @@ export async function dispatchEvents(): Promise<DispatchResult> {
   if (!url || !secret) return { scanned: 0, delivered: 0, failed: 0, skipped: 'not_configured' }
 
   const db = adminDb()
+  // Settings -> Automations -> "Send events to n8n". Off: events stay recorded and nothing is sent.
+  if (!(await isAutomationOn(db, 'auto_events_n8n'))) return { scanned: 0, delivered: 0, failed: 0, skipped: 'automation_off' }
   const nowIso = new Date().toISOString()
 
   const { data: rows, error } = await db
@@ -106,4 +109,22 @@ export async function dispatchEvents(): Promise<DispatchResult> {
   }
 
   return { scanned: rows.length, delivered, failed }
+}
+
+// Called at the moment "Send events to n8n" is switched ON. Everything recorded while it was
+// off is taken out of the queue, so weeks of data entry are not replayed into n8n at once.
+// Nothing is deleted: each row keeps its payload, is marked with why it was not sent, and
+// resetting its attempts to 0 would put it back in the queue.
+export const HELD_BACK_NOTE = 'Not sent: "Send events to n8n" was switched off when this was recorded.'
+
+export async function retireQueuedEvents(): Promise<{ retired: number; error?: string }> {
+  const db = adminDb()
+  const { data, error } = await db
+    .from('events')
+    .update({ attempts: MAX_ATTEMPTS, last_error: HELD_BACK_NOTE })
+    .is('delivered_at', null)
+    .lt('attempts', MAX_ATTEMPTS)
+    .select('id')
+  if (error) return { retired: 0, error: error.message }
+  return { retired: data?.length ?? 0 }
 }

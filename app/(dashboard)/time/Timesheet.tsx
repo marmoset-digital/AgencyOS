@@ -1,13 +1,15 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useMemo, useState, useTransition } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
+import { setTimeLogBillable } from '@/app/actions/time'
 
 interface Entry {
   id: string
   minutes: number
   isBillable: boolean
+  setByHand: boolean
   loggedAt: string
   note: string | null
   userId: string | null
@@ -49,6 +51,22 @@ export default function Timesheet({
   presets: Preset[]
 }) {
   const router = useRouter()
+  const [flipping, startFlip] = useTransition()
+  const [flipId, setFlipId] = useState<string | null>(null)
+  const [flipError, setFlipError] = useState<string | null>(null)
+
+  // Change one entry between billed to the client and internal. Figures only: nothing is invoiced by this.
+  function flipBillable(id: string, next: boolean) {
+    setFlipId(id)
+    setFlipError(null)
+    startFlip(async () => {
+      const res = await setTimeLogBillable(id, next)
+      if (res?.error) setFlipError(res.error)
+      else router.refresh()
+      setFlipId(null)
+    })
+  }
+
   const [userId, setUserId] = useState('')
   const [companyId, setCompanyId] = useState('')
   const [projectId, setProjectId] = useState('')
@@ -235,6 +253,10 @@ export default function Timesheet({
       </div>
 
       {/* Entries */}
+      <p className="text-xs text-gray-400 mb-2">
+        Time is billable only on a project set to bill hours to the client. Click Billable or Internal on an entry to change that one entry.
+      </p>
+      {flipError && <p className="text-xs text-red-600 mb-2">{flipError}</p>}
       <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
         {filtered.length === 0 ? (
           <div className="py-12 text-center text-gray-400 text-sm">No time logged for these filters.</div>
@@ -265,10 +287,23 @@ export default function Timesheet({
                     {e.taskTitle ?? <span className="text-gray-400">Project (no task)</span>}
                     {e.note && <div className="text-[11px] text-gray-400 truncate max-w-xs">{e.note}</div>}
                   </td>
-                  <td className="px-4 py-3">
-                    {e.isBillable
-                      ? <span className="text-xs px-2 py-0.5 rounded-full bg-green-100 text-green-700">Billable</span>
-                      : <span className="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-500">Internal</span>}
+                  <td className="px-4 py-3 whitespace-nowrap">
+                    {e.projectId ? (
+                      <button
+                        type="button"
+                        onClick={() => flipBillable(e.id, !e.isBillable)}
+                        disabled={flipping}
+                        title={e.isBillable ? 'Billed to the client. Click to make it internal.' : 'Not billed to the client. Click to bill it.'}
+                        className={`text-xs px-2 py-0.5 rounded-full transition ${
+                          e.isBillable ? 'bg-green-100 text-green-700 hover:bg-green-200' : 'bg-gray-100 text-gray-500 hover:bg-gray-200'
+                        } ${flipping && flipId === e.id ? 'opacity-50' : ''} ${flipping ? 'cursor-wait' : 'cursor-pointer'}`}
+                      >
+                        {e.isBillable ? 'Billable' : 'Internal'}
+                      </button>
+                    ) : (
+                      <span className="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-500">Internal</span>
+                    )}
+                    {e.setByHand && <span className="ml-1.5 text-[10px] text-gray-400" title="Set for this entry by hand, so it does not follow the project's setting.">by hand</span>}
                   </td>
                   <td className="px-4 py-3 text-right font-medium text-gray-800 whitespace-nowrap">{hrs(e.minutes)}</td>
                 </tr>

@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation'
 import Link from 'next/link'
 import BillingTable from './BillingTable'
 import type { RecurringCharge, BillingRow, ChargeService } from './BillingTable'
+import { automationOn } from '@/lib/automations'
 
 export const metadata = { title: 'Billing' }
 
@@ -51,7 +52,7 @@ export default async function BillingPage({
   // Reference data
   const { data: companies } = await supabase.from('companies').select('id, name, status, billable_rate, xero_contact_id, auto_invoice').is('archived_at', null)
   const { data: users } = await supabase.from('users').select('id, cost_rate')
-  const { data: projects } = await supabase.from('projects').select('id, company_id')
+  const { data: projects } = await supabase.from('projects').select('id, company_id, name, bill_hours, archived_at')
   const { data: charges } = await supabase
     .from('recurring_charges').select('*') // all (active + paused) so paused charges stay manageable
   // The catalogue, including inactive items, so a charge linked to a retired item still shows its code.
@@ -70,6 +71,8 @@ export default async function BillingPage({
   for (const u of users ?? []) costByUser.set(u.id, u.cost_rate != null ? Number(u.cost_rate) : defaultCost)
   const companyByProject = new Map<string, string>()
   for (const p of projects ?? []) companyByProject.set(p.id, p.company_id)
+  // Projects whose hours are billed to the client (the rest are fixed price).
+  const hourlyProjects = (projects ?? []).filter(p => p.bill_hours === true && !p.archived_at)
 
   // Recurring due this month, grouped by company
   const recurringByCompany = new Map<string, number>()
@@ -141,6 +144,14 @@ export default async function BillingPage({
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Billing</h1>
           <p className="text-gray-500 mt-1">What to invoice each client, and internal cost — {period.label}.</p>
+          <p className="text-xs text-gray-400 mt-1 max-w-2xl">
+            Hours are counted only on projects set to bill hours to the client.{' '}
+            {hourlyProjects.length === 0
+              ? 'No project is set that way, so only recurring charges count.'
+              : <>Set that way now: {hourlyProjects.map((p, i) => (
+                  <span key={p.id}>{i > 0 && ', '}<Link href={`/projects/${p.id}`} className="text-[#E8611A] hover:underline">{p.name}</Link></span>
+                ))}.</>}
+          </p>
         </div>
         <div className="flex items-center gap-2">
           <Link href={`/invoices?month=${period.prev}`} className="border border-gray-200 hover:border-gray-300 rounded-lg px-3 py-1.5 text-sm text-gray-600">← Prev</Link>
@@ -211,6 +222,7 @@ export default async function BillingPage({
         services={(catalogue ?? []) as ChargeService[]}
         defaultBillableRate={defaultBillable}
         month={period.ym}
+        autoInvoicingOn={automationOn(settings, 'auto_invoicing')}
       />
 
       <p className="text-xs text-gray-400 mt-3">

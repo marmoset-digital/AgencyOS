@@ -142,6 +142,18 @@ export default async function NewProjectPage({
             />
           </div>
 
+          {/* Bill hours to the client */}
+          <div className="col-span-2">
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">Bill hours to the client</label>
+            <select name="bill_hours" defaultValue="false" className="input">
+              <option value="false">No: fixed price or covered by a plan</option>
+              <option value="true">Yes: bill hours at the hourly rate</option>
+            </select>
+            <p className="text-xs text-gray-400 mt-1.5">
+              When No, time on this project counts as internal cost only and adds nothing to Billing.
+            </p>
+          </div>
+
           {/* Description */}
           <div className="col-span-2">
             <label className="block text-sm font-medium text-gray-700 mb-1.5">Description</label>

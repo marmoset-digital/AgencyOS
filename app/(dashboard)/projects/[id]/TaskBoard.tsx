@@ -41,6 +41,8 @@ interface Props {
   contacts: ApprovalContact[]
   approvalsByTask: Record<string, ApprovalItem[]>
   projectLinks: ApprovalLink[]
+  /** The project's "Bill hours to the client" setting: where the Log time tick starts. */
+  billHours?: boolean
 }
 
 function fmtMins(m?: number) {
@@ -396,7 +398,7 @@ function TaskDetailPanel({
   )
 }
 
-export default function TaskBoard({ tasks: initialTasks, initialTaskId, projectId, companyId, users, minutesByTask, activeTimer, subtasksByTask, commentsByTask, currentUserId, contacts, approvalsByTask, projectLinks }: Props) {
+export default function TaskBoard({ tasks: initialTasks, initialTaskId, projectId, companyId, users, minutesByTask, activeTimer, subtasksByTask, commentsByTask, currentUserId, contacts, approvalsByTask, projectLinks, billHours = false }: Props) {
   const [view, setView] = useState<'list' | 'kanban'>('list')
   const [tasks, setTasks] = useState<Task[]>(initialTasks)
   const [showAddForm, setShowAddForm] = useState(false)
@@ -511,8 +513,8 @@ export default function TaskBoard({ tasks: initialTasks, initialTaskId, projectI
               <input name="logged_at" type="date" className="input text-sm" />
             </div>
             <div className="flex items-center gap-2">
-              <input id="is_billable" name="is_billable" type="checkbox" defaultChecked className="w-4 h-4 rounded accent-[#E8611A]" />
-              <label htmlFor="is_billable" className="text-sm text-gray-600">Billable</label>
+              <input id="is_billable" name="is_billable" type="checkbox" defaultChecked={billHours} className="w-4 h-4 rounded accent-[#E8611A]" />
+              <label htmlFor="is_billable" className="text-sm text-gray-600">Bill this time to the client</label>
             </div>
             <div className="col-span-2">
               <input name="description" className="input text-sm" placeholder="Note (optional)" />

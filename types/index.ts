@@ -92,6 +92,8 @@ export interface Project {
   end_date?: string
   monthly_hours_cap?: number
   monthly_tasks_cap?: number
+  /** True when hours on this project are billed to the client. False for fixed-price work. */
+  bill_hours?: boolean
   assigned_to?: string
   created_by?: string
   created_at: string
@@ -143,6 +145,8 @@ export interface TimeLog {
   duration_minutes: number
   description?: string
   is_billable: boolean
+  /** True when a person chose is_billable for this entry; false when it follows the project. */
+  billable_set_by_hand?: boolean
   logged_at: string
   created_at: string
   updated_at: string

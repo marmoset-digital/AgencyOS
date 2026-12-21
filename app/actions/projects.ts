@@ -42,6 +42,8 @@ export async function createProject(formData: FormData) {
     monthly_hours_cap: formData.get('monthly_hours_cap') ? parseInt(formData.get('monthly_hours_cap') as string) : null,
     monthly_tasks_cap: formData.get('monthly_tasks_cap') ? parseInt(formData.get('monthly_tasks_cap') as string) : null,
     assigned_to: (formData.get('assigned_to') as string) || null,
+    // Off unless the form says yes: most work is fixed price, so hours are not billed.
+    bill_hours: formData.get('bill_hours') === 'true',
     created_by: user.id,
   }
 
@@ -76,7 +78,7 @@ export async function createProject(formData: FormData) {
 export async function updateProject(id: string, formData: FormData) {
   const supabase = await createClient()
 
-  const payload = {
+  const payload: Record<string, unknown> = {
     name: formData.get('name') as string,
     description: (formData.get('description') as string) || null,
     type: formData.get('type') as string,
@@ -87,11 +89,29 @@ export async function updateProject(id: string, formData: FormData) {
     monthly_tasks_cap: formData.get('monthly_tasks_cap') ? parseInt(formData.get('monthly_tasks_cap') as string) : null,
     assigned_to: (formData.get('assigned_to') as string) || null,
   }
+  // Only when the form carries the setting, so a form without it never switches it off.
+  if (formData.has('bill_hours')) payload.bill_hours = formData.get('bill_hours') === 'true'
 
   const { error } = await supabase.from('projects').update(payload).eq('id', id)
   if (error) return { error: error.message }
 
   redirect(`/projects/${id}`)
+}
+
+// ── Bill hours to the client: yes or no (quick action) ──────
+// The database carries the change to the project's time entries, except entries a
+// person set by hand (migration 0028). Changes figures in Agency OS only.
+export async function setProjectBillHours(id: string, billHours: boolean) {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { error: 'Not authenticated' }
+
+  const { error } = await supabase.from('projects').update({ bill_hours: billHours }).eq('id', id)
+  if (error) return { error: error.message }
+
+  revalidatePath(`/projects/${id}`)
+  revalidatePath('/invoices')
+  revalidatePath('/time')
 }
 
 // ── Update Project Stage (quick action) ─────────────────────

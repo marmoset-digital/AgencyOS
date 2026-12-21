@@ -23,7 +23,8 @@ async function commitTimer(supabase: SupabaseClient, timer: ActiveTimer) {
     user_id: timer.user_id,
     duration_minutes: minutes,
     description: timer.description ?? null,
-    is_billable: true,
+    // No is_billable here: the database sets it from the project's
+    // "Bill hours to the client" setting (migration 0028).
   })
 
   await supabase.from('active_timers').delete().eq('id', timer.id)
@@ -95,13 +96,24 @@ export async function logTime(formData: FormData) {
   const duration = hours * 60 + mins
   if (duration <= 0) return { error: 'Enter a duration greater than zero' }
 
+  // The tick starts at the project's "Bill hours to the client" setting. Only when the
+  // person changes it is the entry marked as set by hand; otherwise it keeps following
+  // the project, so a later change to the project's setting carries to it.
+  const ticked = formData.get('is_billable') === 'on'
+  let projectBills = false
+  if (projectId) {
+    const { data: project } = await supabase.from('projects').select('bill_hours').eq('id', projectId).maybeSingle()
+    projectBills = project?.bill_hours === true
+  }
+
   const payload: Record<string, unknown> = {
     task_id: (formData.get('task_id') as string) || null,
     project_id: projectId,
     user_id: user.id,
     duration_minutes: duration,
     description: (formData.get('description') as string) || null,
-    is_billable: formData.get('is_billable') === 'on',
+    is_billable: ticked,
+    billable_set_by_hand: ticked !== projectBills,
   }
   const loggedAt = formData.get('logged_at') as string
   if (loggedAt) payload.logged_at = loggedAt
@@ -110,6 +122,37 @@ export async function logTime(formData: FormData) {
   if (error) return { error: error.message }
 
   revalidateFor(projectId)
+}
+
+// ── Mark one time entry as billed to the client, or not ─────
+// For the odd billable hour on a fixed-price project, or the reverse. An entry set
+// back to its project's setting goes back to following the project.
+export async function setTimeLogBillable(id: string, billable: boolean) {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { error: 'Not authenticated' }
+
+  const { data: log, error: readError } = await supabase
+    .from('time_logs')
+    .select('id, project_id, project:project_id ( bill_hours )')
+    .eq('id', id)
+    .maybeSingle()
+  if (readError) return { error: readError.message }
+  if (!log) return { error: 'Time entry not found' }
+  if (!log.project_id) return { error: 'Time on an internal task has no client to bill' }
+
+  const project = log.project as unknown as { bill_hours: boolean } | { bill_hours: boolean }[] | null
+  const projectBills = (Array.isArray(project) ? project[0]?.bill_hours : project?.bill_hours) === true
+
+  const { error } = await supabase
+    .from('time_logs')
+    .update({ is_billable: billable, billable_set_by_hand: billable !== projectBills })
+    .eq('id', id)
+  if (error) return { error: error.message }
+
+  revalidatePath('/time')
+  revalidatePath('/invoices')
+  revalidatePath(`/projects/${log.project_id}`)
 }
 
 // ── Delete a time log ───────────────────────────────────────

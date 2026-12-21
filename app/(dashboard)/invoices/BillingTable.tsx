@@ -52,11 +52,12 @@ interface Props {
   services: ChargeService[]
   defaultBillableRate: number
   month: string
+  autoInvoicingOn: boolean // Settings -> Automations -> Auto-invoicing
 }
 
 interface PushResult { ok: boolean; msg: string; invoiceId?: string }
 
-export default function BillingTable({ rows, chargesByCompany, services, defaultBillableRate, month }: Props) {
+export default function BillingTable({ rows, chargesByCompany, services, defaultBillableRate, month, autoInvoicingOn }: Props) {
   const serviceById = new Map(services.map(s => [s.id, s]))
   const [expanded, setExpanded] = useState<string | null>(null)
   const [isPending, startTransition] = useTransition()
@@ -108,8 +109,8 @@ export default function BillingTable({ rows, chargesByCompany, services, default
             <tr className="border-b border-gray-100 bg-gray-50 text-left">
               <th className="px-5 py-3 font-medium text-gray-500">Client</th>
               <th className="px-4 py-3 font-medium text-gray-500 text-right">Recurring</th>
-              <th className="px-4 py-3 font-medium text-gray-500 text-right">Billable</th>
-              <th className="px-4 py-3 font-medium text-gray-500 text-right">Billable $</th>
+              <th className="px-4 py-3 font-medium text-gray-500 text-right" title="Hours on projects set to bill hours to the client, plus single entries marked billable in the Timesheet.">Billable hours</th>
+              <th className="px-4 py-3 font-medium text-gray-500 text-right" title="Billable hours at the client's hourly rate.">Billable $</th>
               <th className="px-4 py-3 font-medium text-gray-500 text-right">To invoice</th>
               <th className="px-4 py-3 font-medium text-gray-500 text-right">Internal cost</th>
               <th className="px-4 py-3 w-8"></th>
@@ -175,7 +176,12 @@ export default function BillingTable({ rows, chargesByCompany, services, default
                                   className="accent-[#E8611A]"
                                 />
                                 Auto-invoice monthly
-                                {billingDays(row.companyId).length > 0 && (
+                                {!autoInvoicingOn && (
+                                  <span className="text-xs text-gray-400">
+                                    (auto-invoicing is switched off in Settings, so no draft is created by itself)
+                                  </span>
+                                )}
+                                {autoInvoicingOn && billingDays(row.companyId).length > 0 && (
                                   <span className="text-xs text-gray-400">
                                     (drafts on the {billingDays(row.companyId).map(ordinal).join(', ')} each month)
                                   </span>
