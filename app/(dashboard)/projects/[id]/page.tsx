@@ -10,6 +10,7 @@ import ClientData, { type ResourceLink, type CustomField } from '@/components/Cl
 import type { FieldDefinition } from '@/app/actions/customFields'
 import ApprovalRequester, { type ApprovalContact, type ApprovalItem, type ApprovalLink } from '@/components/ApprovalRequester'
 import StageSelect from './StageSelect'
+import BillHoursSelect from './BillHoursSelect'
 import type { Subtask } from '@/types/subtask'
 import type { TaskComment } from '@/types/comment'
 import type { RecurringTemplate } from '@/types/recurring'
@@ -245,6 +246,7 @@ export default async function ProjectDetailPage({
           <div className="text-xs text-gray-400 mb-1">Time Logged</div>
           <div className="font-semibold text-gray-900 text-sm">{formatMinutes(totalMinutes)}</div>
           <div className="text-xs text-gray-400 mt-1">{formatMinutes(billableMinutes)} billable</div>
+          <BillHoursSelect projectId={id} billHours={project.bill_hours === true} />
         </div>
       </div>
 
@@ -312,6 +314,7 @@ export default async function ProjectDetailPage({
           contacts={(contacts ?? []) as ApprovalContact[]}
           approvalsByTask={approvalsByTask}
           projectLinks={(links ?? []) as ApprovalLink[]}
+          billHours={project.bill_hours === true}
         />
       </div>
 

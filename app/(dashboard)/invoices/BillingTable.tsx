@@ -109,8 +109,8 @@ export default function BillingTable({ rows, chargesByCompany, services, default
             <tr className="border-b border-gray-100 bg-gray-50 text-left">
               <th className="px-5 py-3 font-medium text-gray-500">Client</th>
               <th className="px-4 py-3 font-medium text-gray-500 text-right">Recurring</th>
-              <th className="px-4 py-3 font-medium text-gray-500 text-right">Billable</th>
-              <th className="px-4 py-3 font-medium text-gray-500 text-right">Billable $</th>
+              <th className="px-4 py-3 font-medium text-gray-500 text-right" title="Hours on projects set to bill hours to the client, plus single entries marked billable in the Timesheet.">Billable hours</th>
+              <th className="px-4 py-3 font-medium text-gray-500 text-right" title="Billable hours at the client's hourly rate.">Billable $</th>
               <th className="px-4 py-3 font-medium text-gray-500 text-right">To invoice</th>
               <th className="px-4 py-3 font-medium text-gray-500 text-right">Internal cost</th>
               <th className="px-4 py-3 w-8"></th>

@@ -65,7 +65,7 @@ export default async function TimePage({
   const { data: logs } = await supabase
     .from('time_logs')
     .select(`
-      id, duration_minutes, is_billable, logged_at, description,
+      id, duration_minutes, is_billable, billable_set_by_hand, logged_at, description,
       user:user_id ( id, full_name ),
       project:project_id ( id, name, company:company_id ( id, name ) ),
       task:task_id ( id, title )
@@ -76,7 +76,7 @@ export default async function TimePage({
 
   const entries = (logs ?? []).map((l) => {
     const rec = l as unknown as {
-      id: string; duration_minutes: number; is_billable: boolean; logged_at: string; description: string | null
+      id: string; duration_minutes: number; is_billable: boolean; billable_set_by_hand: boolean; logged_at: string; description: string | null
       user: { id: string; full_name: string } | null
       project: { id: string; name: string; company: { id: string; name: string } | null } | null
       task: { id: string; title: string } | null
@@ -86,6 +86,7 @@ export default async function TimePage({
       id: rec.id,
       minutes: rec.duration_minutes ?? 0,
       isBillable: !!rec.is_billable,
+      setByHand: !!rec.billable_set_by_hand,
       loggedAt: rec.logged_at,
       note: rec.description,
       userId: rec.user?.id ?? null,
