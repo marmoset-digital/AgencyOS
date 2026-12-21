@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation'
 import Link from 'next/link'
 import BillingTable from './BillingTable'
 import type { RecurringCharge, BillingRow, ChargeService } from './BillingTable'
+import { automationOn } from '@/lib/automations'
 
 export const metadata = { title: 'Billing' }
 
@@ -211,6 +212,7 @@ export default async function BillingPage({
         services={(catalogue ?? []) as ChargeService[]}
         defaultBillableRate={defaultBillable}
         month={period.ym}
+        autoInvoicingOn={automationOn(settings, 'auto_invoicing')}
       />
 
       <p className="text-xs text-gray-400 mt-3">

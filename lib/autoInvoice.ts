@@ -2,6 +2,7 @@
 // "Run auto-invoice now" button. Server-only (service-role DB + Xero write).
 import { adminDb, createDraftInvoice, type NewInvoiceLine } from '@/lib/xero'
 import { itemCodeMap, sendItemCodesEnabled, explainXeroError } from '@/lib/catalogue'
+import { automationOn } from '@/lib/automations'
 
 export interface AutoInvoiceResult {
   period: string
@@ -9,6 +10,7 @@ export interface AutoInvoiceResult {
   created: { company: string; total: number; invoiceId: string; number?: string }[]
   skippedNoDue: number
   errors: { company: string; error: string }[]
+  off?: boolean // "Auto-invoicing" is switched off in Settings -> Automations: nothing was looked at
 }
 
 // Melbourne "today" as { Y, M, D, lastDay, ymd, period }.
@@ -46,6 +48,11 @@ export async function runAutoInvoice(trigger: 'cron' | 'manual' = 'cron'): Promi
   const { data: settingsRows } = await admin.from('app_settings').select('key, value')
   const settings: Record<string, string> = {}
   for (const r of settingsRows ?? []) settings[r.key] = r.value ?? ''
+
+  // Master switch (Settings -> Automations). Off stops the daily run and the "Run auto-invoice
+  // now" button alike; "Create draft in Xero" for one client is a separate, manual path.
+  if (!automationOn(settings, 'auto_invoicing')) return { ...result, off: true }
+
   const accountCode = (settings.xero_sales_account_code || '200').trim() || '200'
   const dueDays = parseInt(settings.xero_invoice_due_days || '14', 10) || 14
   const GST = 'OUTPUT'

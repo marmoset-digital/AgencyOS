@@ -8,6 +8,7 @@ import {
   type XeroContact, type NewInvoiceLine,
 } from '@/lib/xero'
 import { itemCodeMap, sendItemCodesEnabled, explainXeroError } from '@/lib/catalogue'
+import { isAutomationOn, AUTOMATION_OFF } from '@/lib/automations'
 
 // Melbourne-time month window (mirrors the Billing page).
 function monthWindow(monthStr?: string) {
@@ -263,6 +264,7 @@ export async function runAutoInvoiceNow(): Promise<{ error?: string; created?: n
   const { runAutoInvoice } = await import('@/lib/autoInvoice')
   try {
     const r = await runAutoInvoice('manual')
+    if (r.off) return { error: 'Auto-invoicing is switched off (Settings, Automations). Nothing was created.' }
     revalidatePath('/invoices')
     revalidatePath('/dashboard')
     return {
@@ -302,6 +304,8 @@ export async function syncCompanyToXero(
     if (!conn) return { skipped: 'xero_not_connected' }
 
     const admin = adminDb()
+    // Settings -> Automations -> "Write clients to Xero". Off: saving a client never touches Xero.
+    if (!(await isAutomationOn(admin, 'auto_xero_contacts'))) return { skipped: AUTOMATION_OFF }
     const { data: company } = await admin
       .from('companies')
       .select('id, name, status, xero_contact_id')
@@ -345,6 +349,8 @@ export async function pushCompanyToXero(
     if (!conn) return { skipped: 'xero_not_connected' }
 
     const admin = adminDb()
+    // Settings -> Automations -> "Write clients to Xero". Off: no contact is created or linked.
+    if (!(await isAutomationOn(admin, 'auto_xero_contacts'))) return { skipped: AUTOMATION_OFF }
     const { data: company } = await admin
       .from('companies')
       .select('id, name, xero_contact_id')

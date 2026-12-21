@@ -4,6 +4,8 @@ import { redirect } from 'next/navigation'
 import { updateSettings, updateUserCostRate } from '@/app/actions/billing'
 import { getXeroStatus } from '@/lib/xero'
 import XeroSettings from './XeroSettings'
+import AutomationSettings from './AutomationSettings'
+import { automationOn } from '@/lib/automations'
 
 export const metadata = { title: 'Settings' }
 
@@ -39,8 +41,16 @@ export default async function SettingsPage({
     <div className="p-8 max-w-3xl">
       <div className="mb-8">
         <h1 className="text-2xl font-bold text-gray-900">Settings</h1>
-        <p className="text-gray-500 mt-1">Billing rates, defaults, enquiries and Xero.</p>
+        <p className="text-gray-500 mt-1">Automations, billing rates, defaults, enquiries and Xero.</p>
       </div>
+
+      <AutomationSettings
+        initial={{
+          auto_xero_contacts: automationOn(settings, 'auto_xero_contacts'),
+          auto_invoicing: automationOn(settings, 'auto_invoicing'),
+          auto_events_n8n: automationOn(settings, 'auto_events_n8n'),
+        }}
+      />
 
       <Link href="/settings/custom-fields" className="block bg-white rounded-xl border border-gray-200 p-6 mb-6 hover:border-gray-300 transition">
         <div className="flex items-center justify-between">
@@ -166,6 +176,7 @@ export default async function SettingsPage({
         status={xeroStatus}
         companies={(companies ?? []).map(c => ({ id: c.id, name: c.name, status: c.status, xeroContactId: c.xero_contact_id ?? null }))}
         notice={xero ?? null}
+        autoInvoicingOn={automationOn(settings, 'auto_invoicing')}
       />
     </div>
   )

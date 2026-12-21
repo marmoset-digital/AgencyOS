@@ -29,11 +29,12 @@ function fmt(iso: string | null) {
 }
 
 export default function XeroSettings({
-  status, companies, notice,
+  status, companies, notice, autoInvoicingOn,
 }: {
   status: XeroStatus
   companies: Company[]
   notice: string | null
+  autoInvoicingOn: boolean
 }) {
   const [isPending, startTransition] = useTransition()
   const [syncMsg, setSyncMsg] = useState<string | null>(null)
@@ -170,13 +171,20 @@ export default function XeroSettings({
           {/* Auto-invoicing */}
           <div className="mt-2 mb-4 border-t border-gray-100 pt-4">
             <h3 className="text-sm font-semibold text-gray-800 mb-1">Auto-invoicing</h3>
-            <p className="text-xs text-gray-500 mb-2">
-              Runs daily and creates a draft for each opted-in client on their billing day
-              (set per client on the Billing page). Use the button to run today&apos;s due invoices now.
-            </p>
+            {autoInvoicingOn ? (
+              <p className="text-xs text-gray-500 mb-2">
+                Runs daily and creates a draft for each opted-in client on their billing day
+                (set per client on the Billing page). Use the button to run today&apos;s due invoices now.
+              </p>
+            ) : (
+              <p className="text-xs text-gray-500 mb-2">
+                <span className="font-medium text-gray-700">Switched off</span> under Automations, at the top of
+                this page. No invoice is created by itself, and this button does nothing until it is switched on.
+              </p>
+            )}
             <button
               onClick={runAutoNow}
-              disabled={isPending}
+              disabled={isPending || !autoInvoicingOn}
               className="border border-gray-200 hover:border-gray-300 text-gray-700 text-sm font-medium px-3 py-2 rounded-lg transition disabled:opacity-50"
             >
               {isPending ? 'Working…' : 'Run auto-invoice now'}

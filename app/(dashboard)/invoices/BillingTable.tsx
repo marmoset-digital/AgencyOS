@@ -52,11 +52,12 @@ interface Props {
   services: ChargeService[]
   defaultBillableRate: number
   month: string
+  autoInvoicingOn: boolean // Settings -> Automations -> Auto-invoicing
 }
 
 interface PushResult { ok: boolean; msg: string; invoiceId?: string }
 
-export default function BillingTable({ rows, chargesByCompany, services, defaultBillableRate, month }: Props) {
+export default function BillingTable({ rows, chargesByCompany, services, defaultBillableRate, month, autoInvoicingOn }: Props) {
   const serviceById = new Map(services.map(s => [s.id, s]))
   const [expanded, setExpanded] = useState<string | null>(null)
   const [isPending, startTransition] = useTransition()
@@ -175,7 +176,12 @@ export default function BillingTable({ rows, chargesByCompany, services, default
                                   className="accent-[#E8611A]"
                                 />
                                 Auto-invoice monthly
-                                {billingDays(row.companyId).length > 0 && (
+                                {!autoInvoicingOn && (
+                                  <span className="text-xs text-gray-400">
+                                    (auto-invoicing is switched off in Settings, so no draft is created by itself)
+                                  </span>
+                                )}
+                                {autoInvoicingOn && billingDays(row.companyId).length > 0 && (
                                   <span className="text-xs text-gray-400">
                                     (drafts on the {billingDays(row.companyId).map(ordinal).join(', ')} each month)
                                   </span>

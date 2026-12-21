@@ -3,6 +3,8 @@
 import { createClient, createAdminClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { chargeCadence } from '@/lib/catalogue'
+import { AUTOMATION_KEYS, switchValue } from '@/lib/automations'
+import { retireQueuedEvents } from '@/lib/eventDispatcher'
 
 async function requireAdmin() {
   const supabase = await createClient()
@@ -26,7 +28,22 @@ export async function updateSettings(formData: FormData) {
     'default_billable_rate', 'default_cost_rate',
     'xero_sales_account_code', 'xero_invoice_due_days', 'xero_send_item_codes',
     'call_booking_url',
+    ...AUTOMATION_KEYS,
   ]
+  // Automation switches (Settings -> Automations): 'true' or 'false', nothing else.
+  for (const k of AUTOMATION_KEYS) {
+    if (formData.get(k) !== null) formData.set(k, switchValue(formData.get(k)))
+  }
+  // Switching "Send events to n8n" from off to on: first take everything recorded while it
+  // was off out of the queue, so only what happens from now on is sent. If that fails, the
+  // switch is not turned on.
+  if (formData.get('auto_events_n8n') === 'true') {
+    const { data: was } = await supabase.from('app_settings').select('value').eq('key', 'auto_events_n8n').maybeSingle()
+    if (was?.value !== 'true') {
+      const r = await retireQueuedEvents()
+      if (r.error) return { error: `Could not clear the held-back events, so nothing was switched on: ${r.error}` }
+    }
+  }
   // On or off, nothing else. Xero rejects an invoice line whose item code it doesn't know,
   // so this stays off until the catalogue's codes exist in Xero.
   const sendCodes = formData.get('xero_send_item_codes')
